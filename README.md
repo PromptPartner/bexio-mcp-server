@@ -79,6 +79,9 @@ the health check, stays open).
 
 The server exposes MCP over HTTP at `http://localhost:8000`. Configure your MCP client to connect to this endpoint.
 
+A request body may be up to 25 MiB, which fits a file of about 18 MB sent as base64 to
+`upload_file`. Set `BEXIO_HTTP_BODY_LIMIT` (in bytes) to change it.
+
 ### For Other stdio Clients
 
 ```bash
