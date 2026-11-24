@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-11-24
+
+36 new tools (351 single-company, 353 with several companies). Thanks to
+@jschwertfeger (#31), @patrick-brielmayer (#33-#36) and @gmottaz-maker (#37) for
+the contributions this release is built on.
+
+### Added — read-only mode, allow and deny lists (#37)
+- `BEXIO_READ_ONLY=1` registers only tools annotated read-only; every write is refused.
+- `BEXIO_ALLOW_TOOLS` names writes to allow back in read-only mode.
+- `BEXIO_DENY_TOOLS` refuses tools by exact name, always.
+Both the tool list and the handlers are filtered, in stdio and HTTP mode. Unknown names
+in either list are reported on stderr, since in a deny list a typo leaves a tool reachable.
+
+### Added — OAuth access tokens are refreshed on 401 (#37)
+Set `BEXIO_OAUTH_TOKEN_FILE`, `BEXIO_OAUTH_CLIENT_ID` and `BEXIO_OAUTH_CLIENT_SECRET` to
+use a scope-limited OAuth token instead of a full-access Personal Access Token. The
+server refreshes it on every request path (v2.0, v3.0, v4.0, downloads and uploads) and
+writes the rotated tokens back to the file.
+
+### Added — `revert_bill_to_draft` (#31)
+`PUT /4.0/purchase/bills/{id}/bookings/DRAFT`, the counterpart of `issue_bill`. A booked
+bill can now be corrected or deleted.
+
+### Fixed — `create_note` always failed with 422 (#31)
+The schema default sent `is_public: false` on every call, and bexio rejects the field.
+It is now sent only when the caller sets it.
+
+### Fixed — `create_bill` never sent FX, invoice number or attachments (#30)
+`vendor_ref`, `exchange_rate`, `base_currency_amount` and `attachment_ids` are now in the
+tool schema. Clients send only listed fields, so a foreign-currency bill was rejected and
+receipts were booked without the PDF or invoice number.
+
+### Fixed — `update_bill` on a booked bill (#30)
+bexio edits only DRAFT bills. `update_bill` now refuses a BOOKED bill before calling
+bexio and names the steps: `revert_bill_to_draft`, `update_bill`, `issue_bill`.
+
+### Fixed — HTTP uploads over about 768 KB failed with 413 (#32)
+The HTTP body limit is now 25 MiB (a file of about 18 MB as base64), and
+`BEXIO_HTTP_BODY_LIMIT` changes it.
+
+### Fixed — `update_timesheet` could not change date or duration
+bexio takes time only in the write-only `tracking` object. The tool now builds
+`tracking` from the new or current date and duration, or passes a caller's own
+`tracking` (a start/end range) through.
+
 ### Fixed — four reference tools always returned 404
 `list_contact_sectors` and `search_contact_sectors` called `/contact_sector`,
 `list_task_priorities` and `list_task_statuses` called `/task_priority` and `/task_status`,
