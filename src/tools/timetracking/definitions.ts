@@ -275,7 +275,7 @@ export const toolDefinitions: Tool[] = [
   {
     name: "update_timesheet",
     description:
-      "Edit a timesheet entry. Send only the fields to change (e.g. text, date, duration 'HH:MM', allowable_bill, status_id); the server fills bexio's required fields (user_id, client_service_id, allowable_bill) from the current entry.",
+      "Edit a timesheet entry. Send only the fields to change (e.g. text, allowable_bill, status_id, date 'YYYY-MM-DD', duration 'HH:MM'); the server fills bexio's required fields (user_id, client_service_id, allowable_bill) from the current entry. bexio takes time only in a `tracking` object, so date and duration are sent as tracking { type: 'duration', date, duration }, keeping the entry's current values for whichever you omit. For a start/end time, send tracking { type: 'range', start: 'YYYY-MM-DD HH:MM:SS', end: 'YYYY-MM-DD HH:MM:SS' } instead.",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",

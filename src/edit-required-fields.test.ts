@@ -41,11 +41,38 @@ describe("edits fill bexio's required fields from the current record", () => {
     expect(calls).toEqual([{ method: "POST", endpoint: "/2.0/unit/4", params: undefined, data: { name: "Stunden" } }]);
   });
 
-  it("update_timesheet carries user_id, client_service_id and allowable_bill", async () => {
-    const { client, calls } = recordingClient({ id: 9, user_id: 1, client_service_id: 2, allowable_bill: true, text: "alt" });
+  // bexio's timesheet edit requires `tracking` (write-only, so a GET never returns it),
+  // and top-level date/duration are read-only. Time travels only inside `tracking`.
+  const SHEET = { id: 9, user_id: 1, client_service_id: 2, allowable_bill: true, text: "alt", date: "2026-11-02", duration: "01:30" };
+
+  it("update_timesheet carries the required fields and rebuilds tracking from the entry", async () => {
+    const { client, calls } = recordingClient(SHEET);
     await timetracking.update_timesheet(client, { timesheet_id: 9, timesheet_data: { text: "neu" } });
     expect(calls[1]).toMatchObject({ method: "POST", endpoint: "/2.0/timesheet/9" });
-    expect(calls[1].data).toEqual({ user_id: 1, client_service_id: 2, allowable_bill: true, text: "neu" });
+    expect(calls[1].data).toEqual({
+      user_id: 1, client_service_id: 2, allowable_bill: true, text: "neu",
+      tracking: { type: "duration", date: "2026-11-02", duration: "01:30" },
+    });
+  });
+
+  it("update_timesheet moves a new date and duration into tracking", async () => {
+    const { client, calls } = recordingClient(SHEET);
+    await timetracking.update_timesheet(client, { timesheet_id: 9, timesheet_data: { date: "2026-11-03", duration: "02:00" } });
+    const data = calls[1].data as Record<string, unknown>;
+    expect(data.tracking).toEqual({ type: "duration", date: "2026-11-03", duration: "02:00" });
+    expect(data).not.toHaveProperty("date");
+    expect(data).not.toHaveProperty("duration");
+  });
+
+  it("update_timesheet accepts DD.MM.YYYY and passes a caller's own tracking through", async () => {
+    const { client, calls } = recordingClient(SHEET);
+    await timetracking.update_timesheet(client, { timesheet_id: 9, timesheet_data: { date: "03.11.2026" } });
+    expect((calls[1].data as Record<string, unknown>).tracking).toEqual({ type: "duration", date: "2026-11-03", duration: "01:30" });
+
+    const range = { type: "range", start: "2026-11-03 08:00:00", end: "2026-11-03 09:15:00" };
+    const second = recordingClient(SHEET);
+    await timetracking.update_timesheet(second.client, { timesheet_id: 9, timesheet_data: { tracking: range } });
+    expect((second.calls[1].data as Record<string, unknown>).tracking).toEqual(range);
   });
 
   it("update_milestone keeps the name and posts to the v3.0 milestone", async () => {
