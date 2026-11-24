@@ -32,6 +32,9 @@ const EDITS: Array<[string, (c: BexioClient) => Promise<unknown>, string]> = [
   ["editItem", (c) => c.editItem(3, { article_group_id: 2 }), "/article/3"],
   ["updateAdditionalAddress", (c) => c.updateAdditionalAddress(3, 4, { name: "x" }), "/contact/3/additional_address/4"],
   ["updateNote", (c) => c.updateNote(3, { subject: "x" }), "/note/3"],
+  ["updateCountry", (c) => c.updateCountry(3, { name: "x" }), "/country/3"],
+  ["updateUnit", (c) => c.updateUnit(3, { name: "x" }), "/unit/3"],
+  ["updateTimesheet", (c) => c.updateTimesheet(3, { text: "x" }), "/timesheet/3"],
 ];
 
 describe("2.0 edits use POST (the documented partial edit), never PUT", () => {
