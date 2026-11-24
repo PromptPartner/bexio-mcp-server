@@ -72,6 +72,14 @@ export const handlers: Record<string, HandlerFn> = {
     if (!current || typeof current !== "object") {
       throw McpError.notFound("Bill", bill_id);
     }
+    // #30: bexio takes the PUT only while a bill is DRAFT. Say how to get there
+    // rather than un-booking automatically: if re-booking then failed, the bill
+    // would silently stay out of the books.
+    if ((current as { status?: unknown }).status === "BOOKED") {
+      throw McpError.validation(
+        `Bill ${bill_id} is BOOKED, and bexio edits only DRAFT bills. Call revert_bill_to_draft, then update_bill, then issue_bill to book it again. The bill_date must lie in an open business year.`
+      );
+    }
     const merged = mergeBillData(
       current as Record<string, unknown>,
       (bill_data ?? {}) as Record<string, unknown>

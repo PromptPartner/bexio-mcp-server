@@ -62,6 +62,10 @@ export const toolDefinitions: Tool[] = [
             manual_amount: { type: "boolean", description: "false = total is calculated from line_items (then also send amount_calc); true = total set manually via amount_man. Required by the API." },
             amount_calc: { type: "number", description: "Calculated gross total. Required when manual_amount is false." },
             amount_man: { type: "number", description: "Manually-entered total. Used when manual_amount is true." },
+            vendor_ref: { type: "string", description: "The supplier's invoice number as printed on the bill. Also the natural key for a duplicate check." },
+            exchange_rate: { type: "number", description: "REQUIRED when currency_code is not the company's base currency: base currency per 1 unit of currency_code (e.g. 0.8218 for USD -> CHF)." },
+            base_currency_amount: { type: "number", description: "REQUIRED when currency_code is not the company's base currency: the bill total in the base currency (total x exchange_rate, 2 decimals)." },
+            attachment_ids: { type: "array", items: { type: "string" }, description: "UUIDs of files uploaded with upload_file, to attach the receipt (bexio lists this field as required; send [] when there is none)." },
             address: {
               type: "object",
               description: "Supplier address block (structured object, NOT a string).",
@@ -99,7 +103,7 @@ export const toolDefinitions: Tool[] = [
   {
     name: "update_bill",
     description:
-      "Update an existing bill (creditor invoice). This is a SAFE PARTIAL update: the server fetches the current bill, merges your changes, and preserves untouched fields (including document_no), so you only need to send the fields you want to change. EXCEPTION: line_items is replaced wholesale — to change one line you must send the FULL line_items array, or omit line_items to leave them unchanged.",
+      "Update an existing bill (creditor invoice). This is a SAFE PARTIAL update: the server fetches the current bill, merges your changes, and preserves untouched fields (including document_no), so you only need to send the fields you want to change. EXCEPTION: line_items is replaced wholesale — to change one line you must send the FULL line_items array, or omit line_items to leave them unchanged. bexio edits only DRAFT bills: for a BOOKED bill call revert_bill_to_draft first and issue_bill afterwards.",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
