@@ -107,7 +107,7 @@ BEXIO_API_TOKEN=your-token node dist/index.js
 
 ## Features
 
-This MCP server provides **315 tools** across all Bexio domains:
+This MCP server provides **351 tools** across all Bexio domains:
 
 ### Contacts & CRM
 - Create, update, search contacts
@@ -263,6 +263,7 @@ Claude uses `find_contact_by_name` to identify the customer, then `get_customer_
 | `BEXIO_OAUTH_CLIENT_SECRET` | With token file | - | Client secret of that app |
 | `BEXIO_OAUTH_TOKEN_URL` | No | bexio's | Token endpoint, if you need to override it |
 | `BEXIO_HTTP_TOKEN` | Recommended for HTTP | - | Bearer token required on every HTTP endpoint except `GET /` |
+| `BEXIO_HTTP_BODY_LIMIT` | No | 26214400 (25 MiB) | Largest HTTP request body in bytes; bounds `upload_file` base64 content |
 | `BEXIO_FILE_DIR` | No | - | Directory that `upload_file` `file_path` / `download_file` `output_path` are confined to. Required for local paths over HTTP; optional extra confinement over stdio |
 | `BEXIO_DOWNLOAD_INLINE_MAX_BYTES` | No | `64000` | `download_file` returns files up to this size inline as base64; larger ones are written to disk |
 
@@ -280,8 +281,8 @@ BEXIO_READ_ONLY=1
 ```
 
 Writes are refused at the server, not merely hidden: both the tool definitions
-and their handlers are filtered, so a client that supplies a tool name itself
-gets nothing back. The count registered is logged to stderr at startup.
+and their handlers are filtered, in stdio and HTTP mode alike, so a client that
+supplies a tool name itself gets nothing back. The count registered is logged to stderr at startup.
 
 The filter is an allowlist on each tool's `readOnlyHint` annotation, so a tool
 without one is excluded. Note that it cannot be a denylist on
@@ -337,9 +338,10 @@ Two details that are not obvious:
   produces several 401s at once, and without the guard each would spend the
   refresh token while the later exchanges presented one that is no longer
   current.
-- **Both the axios instance and the stored token are updated**, because the
-  binary and multipart paths (PDF download, file upload) build their own
-  headers and would otherwise keep presenting the expired one.
+- **Every request path refreshes**, not only the v2.0 one: v3.0/v4.0 calls
+  (bills, expenses, files, payroll), PDF downloads and file uploads bypass the
+  shared axios instance, so they retry through the same refresh. An upload is
+  re-sent with a new form body, because a form-data stream can be read once.
 
 If the refresh itself fails — a revoked or expired refresh token — the error
 says so and says to run the authorization flow again, rather than surfacing
