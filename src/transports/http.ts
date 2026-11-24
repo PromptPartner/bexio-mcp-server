@@ -30,6 +30,14 @@ function bearerMatches(header: string | undefined, expected: Buffer): boolean {
  * Creates an HTTP server for the MCP server.
  * This enables n8n and other HTTP clients to interact with the Bexio API.
  */
+/** Default HTTP body limit: 25 MiB, i.e. a file of about 18 MB once base64-encoded. */
+export const DEFAULT_HTTP_BODY_LIMIT = 25 * 1024 * 1024;
+
+function httpBodyLimit(): number {
+  const raw = Number(process.env["BEXIO_HTTP_BODY_LIMIT"]);
+  return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_HTTP_BODY_LIMIT;
+}
+
 export async function createHttpServer(
   options: HttpServerOptions
 ): Promise<FastifyInstance> {
@@ -40,6 +48,10 @@ export async function createHttpServer(
 
   const app: FastifyInstance = Fastify({
     logger: false, // We use our own logger
+    // upload_file sends the file as base64 in the JSON body (+33%). Fastify's 1 MiB
+    // default refused every file over ~768 KB with 413 (issue #32). 25 MiB fits a
+    // file of about 18 MB; BEXIO_HTTP_BODY_LIMIT (bytes) overrides it.
+    bodyLimit: httpBodyLimit(),
   });
 
   // Register CORS for browser/n8n access
