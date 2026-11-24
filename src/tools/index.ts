@@ -259,7 +259,12 @@ export function getHandler(toolName: string): HandlerFn | undefined {
 export function createHandlerRegistry(): Map<string, (args: unknown) => Promise<unknown>> {
   const registry = new Map<string, (args: unknown) => Promise<unknown>>();
 
-  for (const [name, handler] of Object.entries(allHandlers)) {
+  // Resolve every name through getHandler(), the same gate stdio uses, so
+  // BEXIO_READ_ONLY / BEXIO_ALLOW_TOOLS / BEXIO_DENY_TOOLS disable a tool in HTTP
+  // mode too instead of only hiding it from GET /tools.
+  for (const name of Object.keys(allHandlers)) {
+    const handler = getHandler(name);
+    if (!handler) continue;
     registry.set(name, (args: unknown) => handler(companyManager.getActiveClient(), args));
   }
 
