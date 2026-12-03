@@ -2,10 +2,13 @@
   "mcpServers": {
     "bexio": {
       "command": "npx",
-      "args": ["-y", "@promptpartner/bexio-mcp-server@2.7.0"],
+      "args": [
+        "-y",
+        "@promptpartner/bexio-mcp-server@2.7.1"
+      ],
       "env": {
-        "BEXIO_API_TOKEN": "${user_config.api_token}",
-        "BEXIO_READ_ONLY": "${user_config.read_only}"
+        "CLAUDE_PLUGIN_OPTION_API_TOKEN": "${user_config.api_token}",
+        "CLAUDE_PLUGIN_OPTION_READ_ONLY": "${user_config.read_only}"
       }
     }
   }

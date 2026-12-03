@@ -271,6 +271,7 @@ Claude uses `find_contact_by_name` to identify the customer, then `get_customer_
 | `BEXIO_BASE_URL` | No | `https://api.bexio.com/2.0` | API endpoint URL |
 | `BEXIO_ENABLED_CATEGORIES` | No | (all) | Comma-separated tool-category whitelist — see below |
 | `BEXIO_READ_ONLY` | No | off | `1`/`true` registers only read-only tools; every write is refused — see below |
+| `CLAUDE_PLUGIN_OPTION_API_TOKEN`, `CLAUDE_PLUGIN_OPTION_READ_ONLY` | No | - | Set by the Claude plugin; used as `BEXIO_API_TOKEN` / `BEXIO_READ_ONLY` when those are not set |
 | `BEXIO_ALLOW_TOOLS` | No | - | With `BEXIO_READ_ONLY`, individual writes to allow back, by exact tool name |
 | `BEXIO_DENY_TOOLS` | No | - | Tools refused by exact name, always, whatever else is configured — see below |
 | `BEXIO_OAUTH_TOKEN_FILE` | No | - | JSON file holding an OAuth `access_token` and `refresh_token`; refreshed on 401 — see below |

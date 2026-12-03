@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-03
+
+### Added — the server reads Claude plugin options
+- `CLAUDE_PLUGIN_OPTION_API_TOKEN` and `CLAUDE_PLUGIN_OPTION_READ_ONLY` work as
+  `BEXIO_API_TOKEN` and `BEXIO_READ_ONLY`. The Claude directory accepts only these names
+  in a plugin's `.mcp.json`. A `BEXIO_*` variable that is set wins.
+
 ### Added — Claude plugin
 - `plugin/` packages the server as a Claude plugin: it asks for the bexio token as a
   hidden setting, offers a Read-only mode switch, and adds the `bexio-accounting` skill
