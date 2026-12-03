@@ -14,6 +14,7 @@
  * stdout is reserved for MCP JSON-RPC protocol messages (stdio mode only).
  */
 
+import "./plugin-env.js"; // first: maps CLAUDE_PLUGIN_OPTION_* before any module reads env
 import { logger, silenceLogger } from "./logger.js";
 import { parseCompanyTokens, companyManager } from "./company-manager.js";
 import { setTransportMode } from "./shared/path-guard.js";
