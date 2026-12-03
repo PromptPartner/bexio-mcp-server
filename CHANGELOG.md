@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.7.0] - 2026-11-24
+## [2.7.0] - 2026-12-03
 
 36 new tools (351 single-company, 353 with several companies). Thanks to
 @jschwertfeger (#31), @patrick-brielmayer (#33-#36) and @gmottaz-maker (#37) for
@@ -25,6 +25,11 @@ Set `BEXIO_OAUTH_TOKEN_FILE`, `BEXIO_OAUTH_CLIENT_ID` and `BEXIO_OAUTH_CLIENT_SE
 use a scope-limited OAuth token instead of a full-access Personal Access Token. The
 server refreshes it on every request path (v2.0, v3.0, v4.0, downloads and uploads) and
 writes the rotated tokens back to the file.
+
+### Added — CI on every pull request
+- `.github/workflows/ci.yml` runs `npm ci`, type-check, build, the tests and the tool
+  check on Node 18 and 22, for every pull request and every push to master. It uses no
+  secrets and never calls bexio.
 
 ### Added — `revert_bill_to_draft` (#31)
 `PUT /4.0/purchase/bills/{id}/bookings/DRAFT`, the counterpart of `issue_bill`. A booked

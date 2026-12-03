@@ -4,7 +4,7 @@ Defects and gaps found but not (yet) fixed. Each one names what is affected and 
 intended fix, so it can be picked up without re-deriving it. Remove an entry in the
 commit that resolves it.
 
-_Last reviewed: 2026-11-24 (v2.7.0, PR batch #31 and #33-#37)._
+_Last reviewed: 2026-12-03 (v2.7.0, PR batch #31 and #33-#37)._
 
 ## Security
 
@@ -79,9 +79,3 @@ _Last reviewed: 2026-11-24 (v2.7.0, PR batch #31 and #33-#37)._
   folder. They are gitignored, but the workspace rule is "no secrets in Dropbox".
 - **Intended:** keep tokens in the macOS keychain and pass them via env at run time
   (see `scripts/verify-v2.6.0.mjs` for the pattern).
-
-### No CI on the repository
-- There is no `.github/workflows`; build, type-check and tests run only locally, so a
-  contributor's PR shows no checks and `/ship` has no CI to watch.
-- **Intended:** one workflow on `pull_request` running `npm ci`, `type-check`, `build`
-  and `test` in `src/`, without secrets (fork PRs get none anyway).
