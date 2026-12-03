@@ -19,6 +19,16 @@ describe("version lockstep", () => {
     ["server.json", read("../server.json").version],
     ["server.json packages[0]", read("../server.json").packages[0].version],
     ["manifest.json", read("../manifest.json").version],
+    ["plugin/.claude-plugin/plugin.json", read("../plugin/.claude-plugin/plugin.json").version],
+    // The plugin launches the npm package pinned to an exact version (the directory
+    // rejects unpinned npx); a stale pin would ship the previous server.
+    [
+      "plugin/.mcp.json npx pin",
+      read("../plugin/.mcp.json").mcpServers.bexio.args
+        .find((a: string) => a.startsWith("@promptpartner/bexio-mcp-server@"))
+        ?.split("@")
+        .pop(),
+    ],
   ])("%s matches package.json", (_where, version) => {
     expect(version).toBe(pkg.version);
   });
