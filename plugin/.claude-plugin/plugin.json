@@ -1,7 +1,7 @@
 {
   "name": "promptpartner-bexio",
   "displayName": "PromptPartner for bexio",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "Work with your bexio accounting from Claude: invoices, quotes, orders, contacts, supplier bills, expenses, time tracking, projects, bank payments and reports. Unofficial; not affiliated with bexio AG.",
   "author": {
     "name": "PromptPartner.AI",
