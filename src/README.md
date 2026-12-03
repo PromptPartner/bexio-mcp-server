@@ -2,7 +2,7 @@
 
 MCP server that connects Claude Desktop to [Bexio](https://www.bexio.com/), the Swiss accounting platform. 351 tools for invoices, contacts, projects, time tracking, banking, account balances, and more.
 
-> **Early Release** — Functional and tested, but under active development. [Report issues here.](https://github.com/PromptPartner/bexio-mcp-server/issues)
+> **Stable and actively maintained.** Every change is tested automatically and checked against bexio's current API documentation. Updates based on user feedback ship every one to two weeks. [Open an issue](https://github.com/PromptPartner/bexio-mcp-server/issues) for problems or feature requests.
 
 ## Install
 

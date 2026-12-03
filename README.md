@@ -4,9 +4,12 @@ Complete Swiss accounting integration for [Bexio](https://www.bexio.com/) via th
 
 Manage invoices, contacts, projects, time tracking, and 300+ more tools through AI conversation or workflow automation.
 
-> ⚠️ **Early Release Software**
+> ✅ **Stable and actively maintained**
 >
-> This project is under active development. While it's functional and tested, you may encounter bugs or unexpected behavior. Features will continue to be added and improved over time. Please [report any issues](https://github.com/PromptPartner/bexio-mcp-server/issues) you find!
+> Every change is built and tested automatically and checked against bexio's current API
+> documentation before it ships. New pull requests and issues are reviewed every two weeks,
+> and updates based on user feedback ship every one to two weeks. Found a problem or
+> missing a feature? [Open an issue](https://github.com/PromptPartner/bexio-mcp-server/issues).
 
 ## Compatibility
 
