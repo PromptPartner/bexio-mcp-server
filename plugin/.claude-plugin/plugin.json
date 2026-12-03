@@ -1,0 +1,40 @@
+{
+  "name": "promptpartner-bexio",
+  "displayName": "PromptPartner for bexio",
+  "version": "2.7.0",
+  "description": "Work with your bexio accounting from Claude: invoices, quotes, orders, contacts, supplier bills, expenses, time tracking, projects, bank payments and reports. Unofficial; not affiliated with bexio AG.",
+  "author": {
+    "name": "PromptPartner.AI",
+    "email": "lukas@promptpartner.ai",
+    "url": "https://promptpartner.ai"
+  },
+  "homepage": "https://github.com/PromptPartner/bexio-mcp-server",
+  "repository": "https://github.com/PromptPartner/bexio-mcp-server",
+  "license": "MIT",
+  "keywords": [
+    "bexio",
+    "accounting",
+    "invoices",
+    "switzerland",
+    "bookkeeping",
+    "erp"
+  ],
+  "documentationUrl": "https://github.com/PromptPartner/bexio-mcp-server#readme",
+  "supportUrl": "https://github.com/PromptPartner/bexio-mcp-server/issues",
+  "privacyPolicyUrl": "https://github.com/PromptPartner/bexio-mcp-server/blob/master/PRIVACY.md",
+  "userConfig": {
+    "api_token": {
+      "type": "string",
+      "title": "bexio API token",
+      "description": "A personal access token for your bexio company. Create one at developer.bexio.com under Personal Access Tokens. It is stored in your system's secure storage.",
+      "sensitive": true,
+      "required": true
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only mode",
+      "description": "Only offer tools that read data. Claude can then look things up in bexio but cannot create, change, book, send or delete anything.",
+      "default": false
+    }
+  }
+}
