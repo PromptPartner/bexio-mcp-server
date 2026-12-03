@@ -46,3 +46,8 @@ docs
 
 # Windows artifacts
 nul
+
+# Claude plugin and marketplace: shipped through the plugin, not the extension
+plugin
+.claude-plugin
+.github
