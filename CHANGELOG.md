@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — Claude plugin
+- `plugin/` packages the server as a Claude plugin: it asks for the bexio token as a
+  hidden setting, offers a Read-only mode switch, and adds the `bexio-accounting` skill
+  (the usual invoice, supplier-bill and payment workflows, and when to ask the user first).
+  The directory no longer accepts `.mcpb` desktop extensions; local servers are listed as
+  plugins.
+- `.claude-plugin/marketplace.json`: install with
+  `/plugin install promptpartner-bexio --marketplace PromptPartner/bexio-mcp-server`.
+- The plugin launches the npm package pinned to an exact version; `src/version.test.ts`
+  fails when the plugin's version or pin falls behind `package.json`.
+
 ## [2.7.0] - 2026-12-03
 
 36 new tools (351 single-company, 353 with several companies). Thanks to

@@ -13,10 +13,22 @@ Manage invoices, contacts, projects, time tracking, and 300+ more tools through 
 | Client | Transport | Status |
 |--------|-----------|--------|
 | [Claude Desktop](https://claude.ai/download) | stdio | ✅ Fully supported |
+| Claude Code (plugin) | stdio | ✅ Fully supported |
 | [n8n](https://n8n.io/) | HTTP | ✅ Fully supported |
 | Other MCP clients | stdio/HTTP | ✅ Should work |
 
 ## Quick Start
+
+### As a Claude plugin
+
+```
+/plugin install promptpartner-bexio --marketplace PromptPartner/bexio-mcp-server
+```
+
+The plugin (in [`plugin/`](plugin/)) asks for your bexio API token, stores it in your
+system's secure storage, and offers a **Read-only mode** setting. It also adds a skill
+that walks Claude through invoices, supplier bills and payments, and has it ask before
+anything is issued, sent, paid or deleted. Requires Node.js 18 or newer.
 
 ### For Claude Desktop
 

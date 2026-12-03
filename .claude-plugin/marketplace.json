@@ -1,0 +1,15 @@
+{
+  "name": "promptpartner",
+  "description": "Claude plugins by PromptPartner.AI.",
+  "owner": {
+    "name": "PromptPartner.AI",
+    "email": "lukas@promptpartner.ai"
+  },
+  "plugins": [
+    {
+      "name": "promptpartner-bexio",
+      "source": "./plugin",
+      "description": "Work with your bexio accounting from Claude: invoices, contacts, supplier bills, expenses, bank payments, time tracking and reports."
+    }
+  ]
+}
