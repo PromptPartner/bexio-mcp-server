@@ -7,6 +7,116 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-03
+
+36 new tools (351 single-company, 353 with several companies). Thanks to
+@jschwertfeger (#31), @patrick-brielmayer (#33-#36) and @gmottaz-maker (#37) for
+the contributions this release is built on.
+
+### Added — read-only mode, allow and deny lists (#37)
+- `BEXIO_READ_ONLY=1` registers only tools annotated read-only; every write is refused.
+- `BEXIO_ALLOW_TOOLS` names writes to allow back in read-only mode.
+- `BEXIO_DENY_TOOLS` refuses tools by exact name, always.
+Both the tool list and the handlers are filtered, in stdio and HTTP mode. Unknown names
+in either list are reported on stderr, since in a deny list a typo leaves a tool reachable.
+
+### Added — OAuth access tokens are refreshed on 401 (#37)
+Set `BEXIO_OAUTH_TOKEN_FILE`, `BEXIO_OAUTH_CLIENT_ID` and `BEXIO_OAUTH_CLIENT_SECRET` to
+use a scope-limited OAuth token instead of a full-access Personal Access Token. The
+server refreshes it on every request path (v2.0, v3.0, v4.0, downloads and uploads) and
+writes the rotated tokens back to the file.
+
+### Added — CI on every pull request
+- `.github/workflows/ci.yml` runs `npm ci`, type-check, build, the tests and the tool
+  check on Node 18 and 22, for every pull request and every push to master. It uses no
+  secrets and never calls bexio.
+
+### Added — `revert_bill_to_draft` (#31)
+`PUT /4.0/purchase/bills/{id}/bookings/DRAFT`, the counterpart of `issue_bill`. A booked
+bill can now be corrected or deleted.
+
+### Fixed — `create_note` always failed with 422 (#31)
+The schema default sent `is_public: false` on every call, and bexio rejects the field.
+It is now sent only when the caller sets it.
+
+### Fixed — `create_bill` never sent FX, invoice number or attachments (#30)
+`vendor_ref`, `exchange_rate`, `base_currency_amount` and `attachment_ids` are now in the
+tool schema. Clients send only listed fields, so a foreign-currency bill was rejected and
+receipts were booked without the PDF or invoice number.
+
+### Fixed — `update_bill` on a booked bill (#30)
+bexio edits only DRAFT bills. `update_bill` now refuses a BOOKED bill before calling
+bexio and names the steps: `revert_bill_to_draft`, `update_bill`, `issue_bill`.
+
+### Fixed — HTTP uploads over about 768 KB failed with 413 (#32)
+The HTTP body limit is now 25 MiB (a file of about 18 MB as base64), and
+`BEXIO_HTTP_BODY_LIMIT` changes it.
+
+### Fixed — `update_timesheet` could not change date or duration
+bexio takes time only in the write-only `tracking` object. The tool now builds
+`tracking` from the new or current date and duration, or passes a caller's own
+`tracking` (a start/end range) through.
+
+### Fixed — four reference tools always returned 404
+`list_contact_sectors` and `search_contact_sectors` called `/contact_sector`,
+`list_task_priorities` and `list_task_statuses` called `/task_priority` and `/task_status`,
+`list_document_settings` called `/document_setting`. bexio names these resources
+`contact_branch`, `todo_priority`, `todo_status` and `kb_item_setting`; the tools now use
+those names (verified live). bexio has no `GET /contact_branch/{id}`, so
+`get_contact_sector` now picks the sector from the list.
+
+### Fixed — `create_task` dropped priority and status
+The tool sent `task_priority_id` / `task_status_id`, which bexio ignores. It now sends
+bexio's `todo_priority_id` / `todo_status_id`; the tool parameters keep their names.
+
+### Added — booking expenses, duplicating, document numbers, v4.0 bank payments
+- `book_expense` (DRAFT -> DONE) and `revert_expense_to_draft` (DONE -> DRAFT): expenses
+  could be created but not booked.
+- `duplicate_expense`, `duplicate_bill` (bexio's DUPLICATE action).
+- `check_expense_document_number`, `check_bill_document_number`
+  (`{ valid, next_available_no }`).
+- `list_banking_payments`, `get_banking_payment`, `create_banking_payment`,
+  `update_banking_payment`, `cancel_banking_payment`, `delete_banking_payment`: bexio's
+  v4.0 payment API (payment ids are UUIDs). bexio marked the 3.0 IBAN/QR payment
+  endpoints deprecated on 2025-09-19; `create_iban_payment` and `create_qr_payment` stay
+  and point to the new tool in their descriptions.
+
+### Fixed — `get_employee_payslip_pdf` always failed with 415
+The tool sent `Accept: application/pdf`; bexio requires `Accept: application/json` on the
+paystub endpoints, even though the response is a PDF. It now also uses
+`paystub-pdf-download`, which returns the PDF itself; `paystub-pdf` was deprecated on
+2026-05-26 and returns JSON. The tool's output is unchanged.
+
+### Added — receipts on manual entries, file search, usage and preview
+bexio's v3.0 API attaches receipts to manual entries, but the server had no tools for it.
+New tools:
+- `attach_file_to_manual_entry`: upload a receipt (from a local `file_path` or base64) and
+  attach it to a manual entry
+- `list_manual_entry_files`, `get_manual_entry_file`, `detach_file_from_manual_entry`
+- `get_next_manual_entry_ref_nr`
+- `search_files`, `get_file_usage` (which booking or bill a file is attached to),
+  `get_file_preview`
+
+bexio keeps receipts per posting line for single and group entries and on the entry for
+compound entries; the tools take the line as `line_id` (from `get_manual_entry`
+`entries[].id`) and omit it for compound entries. `get_manual_entry_file` drops the
+base64 content bexio includes; `download_file` fetches it. `upload_file` and
+`attach_file_to_manual_entry` share the local-file reading (`shared/upload-source.ts`).
+
+### Added — accounting years, reference data searches, edits of countries, units, timesheets and milestones
+- `get_business_year`, `get_vat_period`, `create_calendar_year`, `search_calendar_years`
+- `get_company_profile` takes an optional `profile_id` (one profile instead of the list)
+- `search_countries`, `search_languages`, `search_units`, `search_payment_types`,
+  `search_business_activities`, `search_communication_types`
+- `search_invoice_reminders`: bexio's native reminder search on one invoice
+- `update_country`, `update_unit`, `update_timesheet`, `update_milestone`
+
+bexio's edit endpoints reject a payload without the resource's required fields, even for
+a partial edit. `update_country`, `update_timesheet` and `update_milestone` read the
+current record and fill those fields (`shared/merge.ts` `withRequiredFields`), so callers
+send only what changes. Deleting a tax (`DELETE /3.0/taxes/{id}`) is left out on purpose:
+a deleted tax cannot be restored.
+
 ## [2.6.2] - 2026-09-27
 
 ### Fixed — Claude Desktop stored the bexio token in plain text

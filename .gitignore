@@ -1,7 +1,9 @@
 
 # Planning and local config
 .planning/
-.claude/
+# .claude/ stays local, except the shared project settings (no AI attribution lines).
+.claude/*
+!.claude/settings.json
 
 # Local marketing/docs (not for git)
 marketing/
@@ -18,3 +20,7 @@ src/.env
 
 # Build artifacts (committed separately)
 *.mcpb
+
+# IDE
+.idea/
+.vscode/

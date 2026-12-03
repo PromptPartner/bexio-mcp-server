@@ -7,6 +7,7 @@
 import axios, { AxiosInstance, AxiosResponse } from "axios";
 import { logger } from "./logger.js";
 import { McpError, bexioErrorMessage } from "./shared/errors.js";
+import { refreshConfigured, refreshAccessToken } from "./oauth-refresh.js";
 import {
   BexioConfig,
   PaginationParams,
@@ -34,13 +35,91 @@ export class BexioClient {
       timeout: 30000,
     });
 
-    // Add response interceptor for error handling
+    // Response interceptor: refresh an expired OAuth token once, then normalize
+    // whatever is left into an McpError.
+    //
+    // An OAuth access token lives one hour, so a long-running server will meet
+    // 401 in the middle of ordinary work. Retrying once here keeps that
+    // invisible, which is what makes a scope-limited token practical to use
+    // at all — see oauth-refresh.ts. A Personal Access Token configures no
+    // refresh, so nothing changes for it.
     this.client.interceptors.response.use(
       (response) => response,
+      // Deliberately NOT async: every path except the refresh keeps throwing
+      // synchronously, exactly as before. Only the 401 branch returns a
+      // promise, because only it has to await.
       (error) => {
-        throw BexioClient.toMcpError(error, error?.config?.url, error?.config?.method);
+        const original = error?.config;
+        if (
+          error?.response?.status === 401 &&
+          refreshConfigured() &&
+          original &&
+          // Retry a given request once. Without this a token rejected for some
+          // reason other than expiry would loop.
+          !original.__bexioRetried
+        ) {
+          original.__bexioRetried = true;
+          return this.refreshAndRetry(original);
+        }
+        throw BexioClient.toMcpError(error, original?.url, original?.method);
       }
     );
+  }
+
+  /**
+   * Refresh the access token and replay the request that met the 401, once.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private async refreshAndRetry(original: any): Promise<AxiosResponse> {
+    let token: string;
+    try {
+      token = await refreshAccessToken();
+    } catch (refreshError) {
+      // Surface why the refresh failed — that message says what to do — rather
+      // than the original 401, which only says "unauthorized".
+      throw McpError.bexioApi((refreshError as Error).message, 401, {
+        url: original.url,
+        method: original.method,
+      });
+    }
+    this.setApiToken(token);
+    original.headers = { ...original.headers, Authorization: `Bearer ${token}` };
+    return this.client.request(original);
+  }
+
+  /**
+   * Point this client at a new access token.
+   *
+   * Both the axios instance and `config.apiToken` are updated: the binary and
+   * multipart paths (PDF download, file upload) build their own headers from
+   * `config.apiToken` and would otherwise keep presenting the expired one.
+   */
+  private setApiToken(token: string): void {
+    this.config.apiToken = token;
+    this.client.defaults.headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  /**
+   * The same refresh-once-on-401 for the calls that bypass the shared instance and
+   * its interceptor: v3.0/v4.0 requests, binary downloads and multipart uploads.
+   * `send` must build its headers (and any stream body) on each call, so the retry
+   * presents the new token and a body that has not been read yet.
+   */
+  private async withAuthRetry<T>(send: () => Promise<T>): Promise<T> {
+    try {
+      return await send();
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status !== 401 || !refreshConfigured()) throw error;
+      let token: string;
+      try {
+        token = await refreshAccessToken();
+      } catch (refreshError) {
+        throw McpError.bexioApi((refreshError as Error).message, 401);
+      }
+      this.setApiToken(token);
+      return send();
+    }
   }
 
   /**
@@ -95,17 +174,19 @@ export class BexioClient {
     const url = `https://api.bexio.com/${version}/${endpoint}`;
     logger.debug(`${method} ${url}`, { params, hasData: !!data });
     try {
-      const response: AxiosResponse<T> = await axios.request({
-        method,
-        url,
-        headers: {
-          Authorization: `Bearer ${this.config.apiToken}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        params,
-        data,
-      });
+      const response: AxiosResponse<T> = await this.withAuthRetry(() =>
+        axios.request({
+          method,
+          url,
+          headers: {
+            Authorization: `Bearer ${this.config.apiToken}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          params,
+          data,
+        })
+      );
       return response.data;
     } catch (error) {
       // This call bypasses the shared axios instance's interceptor, so normalize
@@ -143,20 +224,17 @@ export class BexioClient {
 
   // ===== CONTACT SECTORS =====
   async listContactSectors(params: PaginationParams = {}): Promise<unknown[]> {
-    return this.makeRequest("GET", "/contact_sector", params);
+    return this.makeRequest("GET", "/contact_branch", params);
   }
 
   async getContactSector(sectorId: number): Promise<unknown> {
-    return this.makeRequest("GET", `/contact_sector/${sectorId}`);
-  }
-
-  async createContactSector(data: { name: string }): Promise<unknown> {
-    return this.makeRequest("POST", "/contact_sector", undefined, data);
+    const sectors = (await this.makeRequest("GET", "/contact_branch")) as Array<{ id?: number }>;
+    return sectors.find((s) => s.id === sectorId) ?? null;
   }
 
   async searchContactSectors(query: string, limit = 100): Promise<unknown[]> {
     const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
-    return this.makeRequest("POST", "/contact_sector/search", { limit }, criteria);
+    return this.makeRequest("POST", "/contact_branch/search", { limit }, criteria);
   }
 
   // ===== SALUTATIONS =====
@@ -220,6 +298,16 @@ export class BexioClient {
     return this.makeRequest("GET", `/country/${countryId}`);
   }
 
+  async updateCountry(countryId: number, data: Record<string, unknown>): Promise<unknown> {
+    return this.makeRequest("POST", `/country/${countryId}`, undefined, data);
+  }
+
+  /** Search countries by name (bexio search, criteria "like"). */
+  async searchCountries(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/country/search", { limit }, criteria);
+  }
+
   async createCountry(data: { name: string; name_short: string; iso3166_alpha2: string }): Promise<unknown> {
     return this.makeRequest("POST", "/country", undefined, data);
   }
@@ -237,6 +325,12 @@ export class BexioClient {
     return this.makeRequest("GET", `/language/${languageId}`);
   }
 
+  /** Search languages by name (bexio search, criteria "like"). */
+  async searchLanguages(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/language/search", { limit }, criteria);
+  }
+
   async createLanguage(data: { name: string; iso_639_1: string }): Promise<unknown> {
     return this.makeRequest("POST", "/language", undefined, data);
   }
@@ -250,6 +344,16 @@ export class BexioClient {
     return this.makeRequest("GET", `/unit/${unitId}`);
   }
 
+  async updateUnit(unitId: number, data: { name: string }): Promise<unknown> {
+    return this.makeRequest("POST", `/unit/${unitId}`, undefined, data);
+  }
+
+  /** Search units by name (bexio search, criteria "like"). */
+  async searchUnits(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/unit/search", { limit }, criteria);
+  }
+
   async createUnit(data: { name: string }): Promise<unknown> {
     return this.makeRequest("POST", "/unit", undefined, data);
   }
@@ -259,8 +363,10 @@ export class BexioClient {
   }
 
   // ===== COMPANY PROFILE =====
-  async getCompanyProfile(): Promise<unknown> {
-    return this.makeRequest("GET", "/company_profile");
+  async getCompanyProfile(profileId?: number): Promise<unknown> {
+    return profileId === undefined
+      ? this.makeRequest("GET", "/company_profile")
+      : this.makeRequest("GET", `/company_profile/${profileId}`);
   }
 
   async updateCompanyProfile(data: Record<string, unknown>): Promise<unknown> {
@@ -317,6 +423,12 @@ export class BexioClient {
 
   async getPaymentType(paymentTypeId: number): Promise<unknown> {
     return this.makeRequest("GET", `/payment_type/${paymentTypeId}`);
+  }
+
+  /** Search payment types by name (bexio search, criteria "like"). */
+  async searchPaymentTypes(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/payment_type/search", { limit }, criteria);
   }
 
   async createPaymentType(data: { name: string }): Promise<unknown> {
@@ -392,6 +504,35 @@ export class BexioClient {
   }): Promise<unknown> {
     // v3.0 banking API: payments are nested under the bank account.
     return this.makeVersionedRequest("3.0", "POST", `banking/bank_accounts/${data.bank_account_id}/iban_payments`, undefined, data);
+  }
+
+  // ===== BANKING PAYMENTS (v4.0) =====
+  // bexio's current payment API (2025-09-19). It replaces the 3.0 iban_payments /
+  // qr_payments endpoints, which bexio marked deprecated. The list is wrapped:
+  // { query, sort-by, pagination, results }.
+  async listBankingPayments(params: { "filter-by"?: string; page?: number; "per-page"?: number } = {}): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "GET", "banking/payments", params);
+  }
+
+  async getBankingPayment(paymentId: string): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "GET", `banking/payments/${paymentId}`);
+  }
+
+  async createBankingPayment(data: Record<string, unknown>): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "POST", "banking/payments", undefined, data);
+  }
+
+  async updateBankingPayment(paymentId: string, data: Record<string, unknown>): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "PUT", `banking/payments/${paymentId}`, undefined, data);
+  }
+
+  /** Cancel a payment; bexio allows it only in status downloaded, transferred or error. */
+  async cancelBankingPayment(paymentId: string): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "POST", `banking/payments/${paymentId}/cancel`);
+  }
+
+  async deleteBankingPayment(paymentId: string): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "DELETE", `banking/payments/${paymentId}`);
   }
 
   async getIbanPayment(bankAccountId: number, paymentId: number): Promise<unknown> {
@@ -891,6 +1032,11 @@ export class BexioClient {
   }
 
   // ===== REMINDERS =====
+  /** Search the reminders of one invoice (fields: title, reminder_level, is_sent, is_valid_from, is_valid_to). */
+  async searchInvoiceReminders(invoiceId: number, criteria: SearchCriteria[]): Promise<unknown[]> {
+    return this.makeRequest("POST", `/kb_invoice/${invoiceId}/kb_reminder/search`, undefined, criteria);
+  }
+
   async listReminders(invoiceId: number): Promise<unknown[]> {
     return this.makeRequest("GET", `/kb_invoice/${invoiceId}/kb_reminder`);
   }
@@ -1416,6 +1562,10 @@ export class BexioClient {
     return this.makeVersionedRequest("3.0", "GET", `projects/${projectId}/milestones/${milestoneId}`);
   }
 
+  async updateMilestone(projectId: number, milestoneId: number, data: Record<string, unknown>): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "POST", `projects/${projectId}/milestones/${milestoneId}`, undefined, data);
+  }
+
   async createMilestone(projectId: number, data: { name: string; end_date?: string }): Promise<unknown> {
     return this.makeVersionedRequest("3.0", "POST", `projects/${projectId}/milestones`, undefined, data);
   }
@@ -1453,6 +1603,10 @@ export class BexioClient {
 
   async getTimesheet(timesheetId: number): Promise<unknown> {
     return this.makeRequest("GET", `/timesheet/${timesheetId}`);
+  }
+
+  async updateTimesheet(timesheetId: number, data: Record<string, unknown>): Promise<unknown> {
+    return this.makeRequest("POST", `/timesheet/${timesheetId}`, undefined, data);
   }
 
   async createTimesheet(data: {
@@ -1494,6 +1648,12 @@ export class BexioClient {
     return this.makeRequest("GET", `/client_service/${activityId}`);
   }
 
+  /** Search business activities by name (bexio search, criteria "like"). */
+  async searchBusinessActivities(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/client_service/search", { limit }, criteria);
+  }
+
   async createBusinessActivity(data: { name: string }): Promise<unknown> {
     return this.makeRequest("POST", "/client_service", undefined, data);
   }
@@ -1501,6 +1661,12 @@ export class BexioClient {
   // ===== COMMUNICATION TYPES (PROJ-09) =====
   async listCommunicationTypes(params: PaginationParams = {}): Promise<unknown[]> {
     return this.makeRequest("GET", "/communication_kind", params);
+  }
+
+  /** Search communication types by name (bexio search, criteria "like"). */
+  async searchCommunicationTypes(query: string, limit = 100): Promise<unknown[]> {
+    const criteria: SearchCriteria[] = [{ field: "name", value: query, criteria: "like" }];
+    return this.makeRequest("POST", "/communication_kind/search", { limit }, criteria);
   }
 
   async getCommunicationType(typeId: number): Promise<unknown> {
@@ -1545,6 +1711,18 @@ export class BexioClient {
   }
 
   // ===== BUSINESS YEARS (ACCT-04, v3.0 API; v2.0 /business_year returns 404) =====
+  async createCalendarYear(data: Record<string, unknown>): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "POST", "accounting/calendar_years", undefined, data);
+  }
+
+  async searchCalendarYears(criteria: SearchCriteria[], params: PaginationParams = {}): Promise<unknown[]> {
+    return this.makeVersionedRequest("3.0", "POST", "accounting/calendar_years/search", params, criteria);
+  }
+
+  async getBusinessYear(businessYearId: number): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "GET", `accounting/business_years/${businessYearId}`);
+  }
+
   async listBusinessYears(params: PaginationParams = {}): Promise<unknown[]> {
     return this.makeVersionedRequest("3.0", "GET", "accounting/business_years", params);
   }
@@ -1627,7 +1805,50 @@ export class BexioClient {
     return this.makeVersionedRequest("3.0", "DELETE", `accounting/manual_entries/${entryId}`);
   }
 
+  /** Reference number bexio proposes for the next manual entry ({ next_ref_nr }). */
+  async getNextManualEntryRefNr(): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "GET", "accounting/manual_entries/next_ref_nr");
+  }
+
+  // ===== MANUAL ENTRY FILES (receipts on manual entries) =====
+  // bexio attaches files per posting line for single and group entries
+  // (/manual_entries/{id}/entries/{line_id}/files) and to the entry itself for compound
+  // entries (/manual_entries/{id}/files). lineId selects the first form.
+  private manualEntryFilesPath(manualEntryId: number, lineId?: number): string {
+    return lineId === undefined
+      ? `accounting/manual_entries/${manualEntryId}/files`
+      : `accounting/manual_entries/${manualEntryId}/entries/${lineId}/files`;
+  }
+
+  async listManualEntryFiles(manualEntryId: number, lineId?: number, params: PaginationParams = {}): Promise<unknown[]> {
+    return this.makeVersionedRequest("3.0", "GET", this.manualEntryFilesPath(manualEntryId, lineId), params);
+  }
+
+  async getManualEntryFile(manualEntryId: number, lineId: number | undefined, fileId: number): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "GET", `${this.manualEntryFilesPath(manualEntryId, lineId)}/${fileId}`);
+  }
+
+  /** Upload a file and attach it to a manual entry (line); bexio returns the created file(s). */
+  async attachManualEntryFile(
+    manualEntryId: number,
+    lineId: number | undefined,
+    name: string,
+    bytes: Buffer,
+    contentType: string
+  ): Promise<unknown> {
+    return this.postMultipartFile(this.manualEntryFilesPath(manualEntryId, lineId), name, bytes, contentType);
+  }
+
+  /** Remove the link between a file and a manual entry (line). The file itself stays in bexio. */
+  async detachManualEntryFile(manualEntryId: number, lineId: number | undefined, fileId: number): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "DELETE", `${this.manualEntryFilesPath(manualEntryId, lineId)}/${fileId}`);
+  }
+
   // ===== VAT PERIODS (ACCT-06, v3.0 API; v2.0 /vat_period returns 404) =====
+  async getVatPeriod(vatPeriodId: number): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "GET", `accounting/vat_periods/${vatPeriodId}`);
+  }
+
   async listVatPeriods(params: PaginationParams = {}): Promise<unknown[]> {
     return this.makeVersionedRequest("3.0", "GET", "accounting/vat_periods", params);
   }
@@ -1961,6 +2182,21 @@ export class BexioClient {
     return this.makeVersionedRequest("4.0", "PUT", `purchase/bills/${billId}/bookings/BOOKED`);
   }
 
+  async revertBill(billId: string): Promise<unknown> {
+    // Same bookings endpoint as issueBill, in the other direction (BOOKED -> DRAFT, no body).
+    return this.makeVersionedRequest("4.0", "PUT", `purchase/bills/${billId}/bookings/DRAFT`);
+  }
+
+  /** Run a bill action. bexio offers DUPLICATE (creates a new draft copy). */
+  async executeBillAction(billId: string, action: "DUPLICATE"): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "POST", `purchase/bills/${billId}/actions`, undefined, { action });
+  }
+
+  /** Whether a bill document number is still free ({ valid, next_available_no }). */
+  async checkBillDocumentNumber(documentNo: string): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "GET", "purchase/documentnumbers/bills", { document_no: documentNo });
+  }
+
   async markBillAsPaid(billId: string): Promise<unknown> {
     // #6: Bexio v4 has no mark-as-paid endpoint (the old POST /mark_as_paid 404s).
     // A bill is marked paid by recording a payment against it, so steer the caller
@@ -1992,6 +2228,21 @@ export class BexioClient {
 
   async deleteExpense(expenseId: string): Promise<unknown> {
     return this.makeVersionedRequest("4.0", "DELETE", `expenses/${expenseId}`);
+  }
+
+  /** Book (DRAFT -> DONE) or reopen (DONE -> DRAFT) an expense. The endpoint takes no body. */
+  async setExpenseStatus(expenseId: string, status: "DONE" | "DRAFT"): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "PUT", `expenses/${expenseId}/bookings/${status}`);
+  }
+
+  /** Run an expense action. bexio offers DUPLICATE (creates a new draft copy). */
+  async executeExpenseAction(expenseId: string, action: "DUPLICATE"): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "POST", `expenses/${expenseId}/actions`, undefined, { action });
+  }
+
+  /** Whether an expense document number is still free ({ valid, next_available_no }). */
+  async checkExpenseDocumentNumber(documentNo: string): Promise<unknown> {
+    return this.makeVersionedRequest("4.0", "GET", "expenses/documentnumbers", { document_no: documentNo });
   }
 
   // ===== PURCHASE ORDERS (PURCH-03, v3.0 API) =====
@@ -2105,12 +2356,17 @@ export class BexioClient {
   // Payslip PDF for one employee + period. Binary endpoint, so bypass the JSON
   // helper and request an arraybuffer directly (mirrors downloadFile), then base64.
   async getEmployeePayslipPdf(employeeId: string, year: number, month: number): Promise<unknown> {
-    const url = `https://api.bexio.com/4.0/payroll/employees/${employeeId}/paystub-pdf/${year}/${month}`;
+    // paystub-pdf-download returns the PDF itself (paystub-pdf, deprecated 2026-05-26,
+    // returns JSON). bexio requires Accept: application/json on both and answers 415
+    // to Accept: application/pdf, even though the response is a PDF.
+    const url = `https://api.bexio.com/4.0/payroll/employees/${employeeId}/paystub-pdf-download/${year}/${month}`;
     try {
-      const response = await axios.get(url, {
-        responseType: "arraybuffer",
-        headers: { Authorization: `Bearer ${this.config.apiToken}`, Accept: "application/pdf" },
-      });
+      const response = await this.withAuthRetry(() =>
+        axios.get(url, {
+          responseType: "arraybuffer",
+          headers: { Authorization: `Bearer ${this.config.apiToken}`, Accept: "application/json" },
+        })
+      );
       const base64 = Buffer.from(response.data).toString("base64");
       return {
         content: base64,
@@ -2138,24 +2394,33 @@ export class BexioClient {
 
   /** Multipart upload of raw bytes (upload_file's file_path reads straight into this). */
   async uploadFileBuffer(name: string, bytes: Buffer, contentType: string): Promise<unknown> {
+    return this.postMultipartFile("files", name, bytes, contentType);
+  }
+
+  /** Multipart POST of one file to a v3.0 endpoint (files, manual entry files). */
+  private async postMultipartFile(endpoint: string, name: string, bytes: Buffer, contentType: string): Promise<unknown> {
     // Use form-data for multipart upload (transitive dep of axios). The shared
     // axios instance is bound to the v2.0 baseURL, so hit the v3.0 URL directly.
     const FormData = (await import("form-data")).default;
-    const formData = new FormData();
-    formData.append("file", bytes, {
-      filename: name,
-      contentType,
-    });
-    const url = "https://api.bexio.com/3.0/files";
+    const url = `https://api.bexio.com/3.0/${endpoint}`;
     try {
-      const response = await axios.post(url, formData, {
-        headers: {
-          ...formData.getHeaders(),
-          Authorization: `Bearer ${this.config.apiToken}`,
-          // Bexio validates Accept strictly on POST /3.0/files and rejects the
-          // axios default ("application/json, text/plain, */*") with HTTP 415.
-          Accept: "application/json",
-        },
+      // The form is built inside the callback: a form-data body is a stream, read
+      // once, so an OAuth retry needs a new one.
+      const response = await this.withAuthRetry(() => {
+        const formData = new FormData();
+        formData.append("file", bytes, {
+          filename: name,
+          contentType,
+        });
+        return axios.post(url, formData, {
+          headers: {
+            ...formData.getHeaders(),
+            Authorization: `Bearer ${this.config.apiToken}`,
+            // Bexio validates Accept strictly on POST /3.0/files and rejects the
+            // axios default ("application/json, text/plain, */*") with HTTP 415.
+            Accept: "application/json",
+          },
+        });
       });
       return response.data;
     } catch (error) {
@@ -2166,11 +2431,46 @@ export class BexioClient {
   async downloadFile(fileId: number): Promise<string> {
     const url = `https://api.bexio.com/3.0/files/${fileId}/download`;
     try {
-      const response = await axios.get(url, {
-        responseType: "arraybuffer",
-        headers: { Authorization: `Bearer ${this.config.apiToken}` },
-      });
+      const response = await this.withAuthRetry(() =>
+        axios.get(url, {
+          responseType: "arraybuffer",
+          headers: { Authorization: `Bearer ${this.config.apiToken}` },
+        })
+      );
       return Buffer.from(response.data).toString("base64");
+    } catch (error) {
+      throw BexioClient.toMcpError(error, url, "get");
+    }
+  }
+
+  /** Search files (v3.0 search criteria); archived_state: all | archived | not_archived. */
+  async searchFiles(
+    criteria: SearchCriteria[],
+    params: { limit?: number; offset?: number; archived_state?: string } = {}
+  ): Promise<unknown[]> {
+    return this.makeVersionedRequest("3.0", "POST", "files/search", params, criteria);
+  }
+
+  /**
+   * Where a file is used (e.g. the journal entry or bill it is attached to). bexio
+   * documents an object but returns a list: [{ id, ref_class, document_nr, description }].
+   */
+  async getFileUsage(fileId: number): Promise<unknown> {
+    return this.makeVersionedRequest("3.0", "GET", `files/${fileId}/usage`);
+  }
+
+  /** Preview image of a file (bexio renders a JPEG, also for PDFs). */
+  async getFilePreview(fileId: number): Promise<{ bytes: Buffer; contentType: string | undefined }> {
+    const url = `https://api.bexio.com/3.0/files/${fileId}/preview`;
+    try {
+      const response = await this.withAuthRetry(() =>
+        axios.get(url, {
+          responseType: "arraybuffer",
+          headers: { Authorization: `Bearer ${this.config.apiToken}`, Accept: "application/json" },
+        })
+      );
+      const type = response.headers["content-type"];
+      return { bytes: Buffer.from(response.data), contentType: typeof type === "string" ? type : undefined };
     } catch (error) {
       throw BexioClient.toMcpError(error, url, "get");
     }
@@ -2273,12 +2573,14 @@ export class BexioClient {
     return this.makeRequest("POST", "/task/search", params, criteria);
   }
 
+  // bexio names these resources todo_priority / todo_status; /task_priority and
+  // /task_status return 404.
   async listTaskPriorities(): Promise<unknown[]> {
-    return this.makeRequest("GET", "/task_priority");
+    return this.makeRequest("GET", "/todo_priority");
   }
 
   async listTaskStatuses(): Promise<unknown[]> {
-    return this.makeRequest("GET", "/task_status");
+    return this.makeRequest("GET", "/todo_status");
   }
 
   // ===== STOCK LOCATIONS (STOCK-01) =====
@@ -2302,8 +2604,9 @@ export class BexioClient {
   }
 
   // ===== DOCUMENT SETTINGS (DOCS-01) =====
+  // bexio's resource is "kb_item_setting"; /document_setting returns 404.
   async listDocumentSettings(params: PaginationParams = {}): Promise<unknown[]> {
-    return this.makeRequest("GET", "/document_setting", params);
+    return this.makeRequest("GET", "/kb_item_setting", params);
   }
 
   // ===== DOCUMENT TEMPLATES (DOCS-02, v3.0 API; v2.0 /kb_document_template returns 404) =====

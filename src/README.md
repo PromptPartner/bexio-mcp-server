@@ -1,6 +1,6 @@
 # Bexio MCP Server
 
-MCP server that connects Claude Desktop to [Bexio](https://www.bexio.com/), the Swiss accounting platform. 315 tools for invoices, contacts, projects, time tracking, banking, account balances, and more.
+MCP server that connects Claude Desktop to [Bexio](https://www.bexio.com/), the Swiss accounting platform. 351 tools for invoices, contacts, projects, time tracking, banking, account balances, and more.
 
 > **Early Release** — Functional and tested, but under active development. [Report issues here.](https://github.com/PromptPartner/bexio-mcp-server/issues)
 
@@ -94,7 +94,7 @@ the health check, stays open).
 
 ## Features
 
-This MCP server provides **315 tools** across all Bexio domains:
+This MCP server provides **351 tools** across all Bexio domains:
 
 ### Contacts & CRM
 - Create, update, search contacts
@@ -111,6 +111,7 @@ This MCP server provides **315 tools** across all Bexio domains:
 ### Banking & Payments
 - Swiss QR-bill payment support (QR-IBAN)
 - Standard IBAN payments (ISO 20022)
+- bexio v4.0 bank payments (list, create, update, cancel)
 - Currency management (CHF, EUR)
 - Bank account management
 
@@ -123,16 +124,18 @@ This MCP server provides **315 tools** across all Bexio domains:
 ### Accounting
 - Chart of accounts
 - Manual journal entries
+- Receipts on manual entries: attach (from a local file path), list, detach; next reference number
 - Business years and VAT periods
 - Account groups
 
 ### Purchase & Expenses
 - Bills (creditor invoices)
-- Expenses and purchase orders
+- Expenses and purchase orders; book or reopen expenses, duplicate expenses and bills, check document numbers
 - Outgoing payments
 
 ### Files & Documents
 - Document upload/download
+- File search, file usage (which booking or bill a file is attached to), preview images
 - File management
 
 ### Payroll (requires Bexio Payroll module)

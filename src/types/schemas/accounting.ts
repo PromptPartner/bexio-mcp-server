@@ -7,6 +7,8 @@
  */
 
 import { z } from "zod";
+import { UploadSourceShape, refineUploadSource } from "./files.js";
+import { SearchCriteriaSchema } from "../common.js";
 
 // ===== ACCOUNTS - Chart of Accounts (ACCT-01) =====
 
@@ -159,6 +161,40 @@ export const DeleteManualEntryParamsSchema = z.object({
 
 export type DeleteManualEntryParams = z.infer<typeof DeleteManualEntryParamsSchema>;
 
+export const GetNextManualEntryRefNrParamsSchema = z.object({});
+
+// ===== MANUAL ENTRY FILES =====
+// line_id: the posting line (single/group entries); omitted for compound entries.
+const manualEntryFileTarget = {
+  manual_entry_id: z.number().int().positive(),
+  line_id: z.number().int().positive().optional(),
+};
+
+export const ListManualEntryFilesParamsSchema = z.object({
+  ...manualEntryFileTarget,
+  limit: z.number().int().positive().default(100),
+  offset: z.number().int().min(0).default(0),
+});
+
+export type ListManualEntryFilesParams = z.infer<typeof ListManualEntryFilesParamsSchema>;
+
+export const GetManualEntryFileParamsSchema = z.object({
+  ...manualEntryFileTarget,
+  file_id: z.number().int().positive(),
+});
+
+export type GetManualEntryFileParams = z.infer<typeof GetManualEntryFileParamsSchema>;
+
+export const AttachFileToManualEntryParamsSchema = z
+  .object({ ...manualEntryFileTarget, ...UploadSourceShape })
+  .superRefine(refineUploadSource);
+
+export type AttachFileToManualEntryParams = z.infer<typeof AttachFileToManualEntryParamsSchema>;
+
+export const DetachFileFromManualEntryParamsSchema = GetManualEntryFileParamsSchema;
+
+export type DetachFileFromManualEntryParams = z.infer<typeof DetachFileFromManualEntryParamsSchema>;
+
 // ===== VAT PERIODS (ACCT-06) =====
 
 export const ListVatPeriodsParamsSchema = z.object({
@@ -189,3 +225,33 @@ export const GetAccountBalancesParamsSchema = z.object({
 });
 
 export type GetAccountBalancesParams = z.infer<typeof GetAccountBalancesParamsSchema>;
+
+// ===== Single business year / VAT period, calendar year create and search =====
+
+export const GetBusinessYearParamsSchema = z.object({
+  business_year_id: z.number().int().positive(),
+});
+export type GetBusinessYearParams = z.infer<typeof GetBusinessYearParamsSchema>;
+
+export const GetVatPeriodParamsSchema = z.object({
+  vat_period_id: z.number().int().positive(),
+});
+export type GetVatPeriodParams = z.infer<typeof GetVatPeriodParamsSchema>;
+
+export const CreateCalendarYearParamsSchema = z.object({
+  year: z.string().regex(/^\d{4}$/, "year must be four digits, e.g. 2027"),
+  is_vat_subject: z.boolean().optional(),
+  is_annual_reporting: z.boolean().optional(),
+  vat_accounting_method: z.enum(["effective", "net_tax"]).optional(),
+  vat_accounting_type: z.enum(["agreed", "collected"]).optional(),
+  default_tax_income_id: z.number().int().positive().optional(),
+  default_tax_expense_id: z.number().int().positive().optional(),
+});
+export type CreateCalendarYearParams = z.infer<typeof CreateCalendarYearParamsSchema>;
+
+export const SearchCalendarYearsParamsSchema = z.object({
+  search_criteria: z.array(SearchCriteriaSchema).min(1),
+  limit: z.number().int().positive().default(100),
+  offset: z.number().int().min(0).default(0),
+});
+export type SearchCalendarYearsParams = z.infer<typeof SearchCalendarYearsParamsSchema>;

@@ -4,7 +4,7 @@ Defects and gaps found but not (yet) fixed. Each one names what is affected and 
 intended fix, so it can be picked up without re-deriving it. Remove an entry in the
 commit that resolves it.
 
-_Last reviewed: 2026-09-24 (v2.6.0 audit)._
+_Last reviewed: 2026-12-03 (v2.7.0, PR batch #31 and #33-#37)._
 
 ## Security
 
@@ -50,6 +50,24 @@ _Last reviewed: 2026-09-24 (v2.6.0 audit)._
   race, no risk of re-sending a field the edit form rejects, as with esr_id). Verify
   quotes and orders live the same way first. Deferred from v2.6.0 because every live
   run on the production mandate uses up a document number.
+
+### v2.7.0 writes not run against bexio
+- **Affected:** `update_timesheet` (tracking), `create_task` (`todo_*` fields),
+  `attach_file_to_manual_entry` / `detach_file_from_manual_entry`, `book_expense`,
+  `revert_expense_to_draft`, `duplicate_expense`, `duplicate_bill`,
+  `create_/update_/cancel_/delete_banking_payment`, `create_calendar_year`,
+  `update_country` / `update_unit` / `update_milestone`.
+- Built and unit-tested against bexio's OpenAPI spec (2026-11-24). The only live token
+  is the production mandate, where a write books real data or uses up a number.
+  The contributor ran `attach_file_to_manual_entry` live on their own company.
+- **Intended:** a bexio test company with its own keychain token, then one live run
+  of each tool above.
+
+### `create_timesheet` sends tracking in a different shape than the spec
+- `tools/timetracking/handlers.ts` sends `tracking { date: "DD.MM.YYYY", duration }`
+  without `type`. The spec requires `type: "duration"` and a `YYYY-MM-DD` date
+  (`update_timesheet` follows the spec since v2.7.0).
+- **Intended:** verify live on a test company which shape bexio accepts, then align both.
 
 ### Multi-company: the active company is process-global in HTTP mode
 - Documented in README. Concurrent HTTP clients share one active company.

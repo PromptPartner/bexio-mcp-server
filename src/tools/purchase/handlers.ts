@@ -14,7 +14,11 @@ import {
   DeleteBillParamsSchema,
   SearchBillsParamsSchema,
   IssueBillParamsSchema,
+  RevertBillParamsSchema,
   MarkBillAsPaidParamsSchema,
+  DuplicateBillParamsSchema,
+  CheckDocumentNumberParamsSchema,
+  ExpenseIdParamsSchema,
   ListExpensesParamsSchema,
   GetExpenseParamsSchema,
   CreateExpenseParamsSchema,
@@ -68,6 +72,14 @@ export const handlers: Record<string, HandlerFn> = {
     if (!current || typeof current !== "object") {
       throw McpError.notFound("Bill", bill_id);
     }
+    // #30: bexio takes the PUT only while a bill is DRAFT. Say how to get there
+    // rather than un-booking automatically: if re-booking then failed, the bill
+    // would silently stay out of the books.
+    if ((current as { status?: unknown }).status === "BOOKED") {
+      throw McpError.validation(
+        `Bill ${bill_id} is BOOKED, and bexio edits only DRAFT bills. Call revert_bill_to_draft, then update_bill, then issue_bill to book it again. The bill_date must lie in an open business year.`
+      );
+    }
     const merged = mergeBillData(
       current as Record<string, unknown>,
       (bill_data ?? {}) as Record<string, unknown>
@@ -88,6 +100,21 @@ export const handlers: Record<string, HandlerFn> = {
   issue_bill: async (client, args) => {
     const { bill_id } = IssueBillParamsSchema.parse(args);
     return client.issueBill(bill_id);
+  },
+
+  revert_bill_to_draft: async (client, args) => {
+    const { bill_id } = RevertBillParamsSchema.parse(args);
+    return client.revertBill(bill_id);
+  },
+
+  duplicate_bill: async (client, args) => {
+    const { bill_id } = DuplicateBillParamsSchema.parse(args);
+    return client.executeBillAction(bill_id, "DUPLICATE");
+  },
+
+  check_bill_document_number: async (client, args) => {
+    const { document_no } = CheckDocumentNumberParamsSchema.parse(args);
+    return client.checkBillDocumentNumber(document_no);
   },
 
   mark_bill_as_paid: async (client, args) => {
@@ -123,6 +150,26 @@ export const handlers: Record<string, HandlerFn> = {
   delete_expense: async (client, args) => {
     const { expense_id } = DeleteExpenseParamsSchema.parse(args);
     return client.deleteExpense(expense_id);
+  },
+
+  book_expense: async (client, args) => {
+    const { expense_id } = ExpenseIdParamsSchema.parse(args);
+    return client.setExpenseStatus(expense_id, "DONE");
+  },
+
+  revert_expense_to_draft: async (client, args) => {
+    const { expense_id } = ExpenseIdParamsSchema.parse(args);
+    return client.setExpenseStatus(expense_id, "DRAFT");
+  },
+
+  duplicate_expense: async (client, args) => {
+    const { expense_id } = ExpenseIdParamsSchema.parse(args);
+    return client.executeExpenseAction(expense_id, "DUPLICATE");
+  },
+
+  check_expense_document_number: async (client, args) => {
+    const { document_no } = CheckDocumentNumberParamsSchema.parse(args);
+    return client.checkExpenseDocumentNumber(document_no);
   },
 
   // ===== PURCHASE ORDERS (v3.0, integer IDs) =====

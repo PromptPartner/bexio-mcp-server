@@ -7,6 +7,7 @@
 
 import { BexioClient } from "../../bexio-client.js";
 import { McpError } from "../../shared/errors.js";
+import { withRequiredFields } from "../../shared/merge.js";
 import {
   // Timesheets
   ListTimesheetsParamsSchema,
@@ -23,6 +24,9 @@ import {
   // Communication Types
   ListCommunicationTypesParamsSchema,
   GetCommunicationTypeParamsSchema,
+  SearchBusinessActivitiesParamsSchema,
+  SearchCommunicationTypesParamsSchema,
+  UpdateTimesheetParamsSchema,
 } from "../../types/index.js";
 
 export type HandlerFn = (
@@ -118,5 +122,36 @@ export const handlers: Record<string, HandlerFn> = {
       throw McpError.notFound("Communication Type", type_id);
     }
     return type;
+  },
+
+  search_business_activities: async (client, args) => {
+    const { query, limit } = SearchBusinessActivitiesParamsSchema.parse(args);
+    return client.searchBusinessActivities(query, limit);
+  },
+
+  search_communication_types: async (client, args) => {
+    const { query, limit } = SearchCommunicationTypesParamsSchema.parse(args);
+    return client.searchCommunicationTypes(query, limit);
+  },
+
+  update_timesheet: async (client, args) => {
+    const { timesheet_id, timesheet_data } = UpdateTimesheetParamsSchema.parse(args);
+    const current = (await client.getTimesheet(timesheet_id)) as Record<string, unknown>;
+    // bexio requires `tracking` on every edit, but it is write-only (a GET never
+    // returns it) and top-level date/duration are read-only. So time is sent only
+    // inside `tracking`: the caller's own, or one rebuilt from the new or current
+    // date and duration. bexio's spec gives tracking dates as YYYY-MM-DD.
+    const { date, duration, tracking, ...rest } = timesheet_data as Record<string, unknown>;
+    const isoDate = (v: unknown) => {
+      const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v ?? ""));
+      return m ? `${m[3]}-${m[2]}-${m[1]}` : v;
+    };
+    const payload = withRequiredFields(current, rest, ["user_id", "client_service_id", "allowable_bill"]);
+    payload.tracking = tracking ?? {
+      type: "duration",
+      date: isoDate(date ?? current?.date),
+      duration: duration ?? current?.duration,
+    };
+    return client.updateTimesheet(timesheet_id, payload);
   },
 };

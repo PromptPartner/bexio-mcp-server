@@ -363,6 +363,79 @@ export const toolDefinitions: Tool[] = [
     },
   },
 
+  {
+    name: "get_next_manual_entry_ref_nr",
+    description: "Get the reference number bexio proposes for the next manual entry ({ next_ref_nr }).",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: {} },
+  },
+
+  // ===== MANUAL ENTRY FILES (receipts on manual entries) =====
+  {
+    name: "list_manual_entry_files",
+    description:
+      "List the files (receipts) attached to a manual entry. For single and group entries bexio keeps files per posting line: pass line_id. For compound entries omit line_id.",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        manual_entry_id: { type: "integer", description: "ID of the manual entry (the id from list_manual_entries / get_manual_entry)" },
+        line_id: { type: "integer", description: "ID of the posting line (entries[].id from get_manual_entry). Required for single and group entries, where bexio keeps files per line; omit it only for compound entries (type manual_compound_entry), whose files hang on the entry itself." },
+        limit: { type: "integer", description: "Maximum number of results (default: 100)", default: 100 },
+        offset: { type: "integer", description: "Number of results to skip (default: 0)", default: 0 },
+      },
+      required: ["manual_entry_id"],
+    },
+  },
+  {
+    name: "get_manual_entry_file",
+    description:
+      "Get the metadata of one file attached to a manual entry. The content is not returned; use download_file with the same file_id.",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        manual_entry_id: { type: "integer", description: "ID of the manual entry (the id from list_manual_entries / get_manual_entry)" },
+        line_id: { type: "integer", description: "ID of the posting line (entries[].id from get_manual_entry). Required for single and group entries, where bexio keeps files per line; omit it only for compound entries (type manual_compound_entry), whose files hang on the entry itself." },
+        file_id: { type: "integer", description: "The ID of the file" },
+      },
+      required: ["manual_entry_id", "file_id"],
+    },
+  },
+  {
+    name: "attach_file_to_manual_entry",
+    description:
+      "Upload a receipt and attach it to a manual entry (the 'Beleg' of a booking). Provide EITHER file_path (preferred: the server reads the file itself) OR content_base64 + name + content_type. bexio accepts PDF, PNG, JPG/JPEG, GIF, DOC(X), XLS(X) and PPT(X) up to 12 MB. file_path works for any local path in stdio mode; in HTTP mode only inside BEXIO_FILE_DIR.",
+    annotations: { destructiveHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        manual_entry_id: { type: "integer", description: "ID of the manual entry (the id from list_manual_entries / get_manual_entry)" },
+        line_id: { type: "integer", description: "ID of the posting line (entries[].id from get_manual_entry). Required for single and group entries, where bexio keeps files per line; omit it only for compound entries (type manual_compound_entry), whose files hang on the entry itself." },
+        file_path: { type: "string", description: "Path of a local file for the server to read and upload. Mutually exclusive with content_base64." },
+        content_base64: { type: "string", description: "The file content encoded as base64. Mutually exclusive with file_path; requires name and content_type." },
+        name: { type: "string", description: "The filename including extension. Defaults to the file_path's filename." },
+        content_type: { type: "string", description: "The MIME type (e.g., 'application/pdf'). With file_path it defaults from the file extension." },
+      },
+      required: ["manual_entry_id"],
+    },
+  },
+  {
+    name: "detach_file_from_manual_entry",
+    description:
+      "Remove the link between a file and a manual entry. The file itself stays in bexio (see list_files); only the attachment is removed.",
+    annotations: { destructiveHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        manual_entry_id: { type: "integer", description: "ID of the manual entry (the id from list_manual_entries / get_manual_entry)" },
+        line_id: { type: "integer", description: "ID of the posting line (entries[].id from get_manual_entry). Required for single and group entries, where bexio keeps files per line; omit it only for compound entries (type manual_compound_entry), whose files hang on the entry itself." },
+        file_id: { type: "integer", description: "The ID of the attached file" },
+      },
+      required: ["manual_entry_id", "file_id"],
+    },
+  },
+
   // ===== VAT PERIODS (ACCT-06) =====
   {
     name: "list_vat_periods",
@@ -442,6 +515,72 @@ export const toolDefinitions: Tool[] = [
           description: "Optional: return the balance for a single account ID only.",
         },
       },
+    },
+  },
+  {
+    name: "get_business_year",
+    description: "Get one business year by ID (start, end, status)",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: { business_year_id: { type: "integer", description: "The ID of the business year" } },
+      required: ["business_year_id"],
+    },
+  },
+  {
+    name: "get_vat_period",
+    description: "Get one VAT period by ID (start, end, type, status)",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: { vat_period_id: { type: "integer", description: "The ID of the VAT period" } },
+      required: ["vat_period_id"],
+    },
+  },
+  {
+    name: "create_calendar_year",
+    description:
+      "Create a calendar year in bexio accounting (with its VAT settings). bexio creates the matching business year and VAT periods, and every missing year in between (up to 10 years ahead). This cannot be undone: bexio has no endpoint to delete a calendar year, so confirm the year with the user first.",
+    annotations: { destructiveHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        year: { type: "string", description: "The year, e.g. '2027'" },
+        is_vat_subject: { type: "boolean", description: "Whether the company is subject to VAT in this year" },
+        is_annual_reporting: { type: "boolean", description: "Annual instead of periodic VAT reporting" },
+        vat_accounting_method: { type: "string", enum: ["effective", "net_tax"], description: "effective or net_tax (Saldosteuersatz)" },
+        vat_accounting_type: { type: "string", enum: ["agreed", "collected"], description: "agreed (vereinbart) or collected (vereinnahmt)" },
+        default_tax_income_id: { type: "integer", description: "Default tax for income" },
+        default_tax_expense_id: { type: "integer", description: "Default tax for expenses" },
+      },
+      required: ["year"],
+    },
+  },
+  {
+    name: "search_calendar_years",
+    description:
+      "Search calendar years. Searchable: start, end (bexio refuses year). For end use 'like', since '=' needs the full timestamp ('2025-12-31 23:59:59').",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        search_criteria: {
+          type: "array",
+          description: 'Criteria combined with AND, e.g. [{ "field": "start", "value": "2025-01-01", "criteria": "=" }]',
+          items: {
+            type: "object",
+            properties: {
+              field: { type: "string" },
+              value: { type: "string" },
+              criteria: { type: "string", description: "=, !=, >, >=, <, <=, like, not_like, in, not_in, is_null, not_null (default: like)" },
+            },
+            required: ["field", "value"],
+          },
+        },
+        limit: { type: "integer", description: "Maximum number of results (default: 100)", default: 100 },
+        offset: { type: "integer", description: "Number of results to skip (default: 0)", default: 0 },
+      },
+      required: ["search_criteria"],
     },
   },
 ];
