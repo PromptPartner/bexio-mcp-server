@@ -275,6 +275,7 @@ Claude uses `find_contact_by_name` to identify the customer, then `get_customer_
 | `BEXIO_ALLOW_TOOLS` | No | - | With `BEXIO_READ_ONLY`, individual writes to allow back, by exact tool name |
 | `BEXIO_DENY_TOOLS` | No | - | Tools refused by exact name, always, whatever else is configured — see below |
 | `BEXIO_OAUTH_TOKEN_FILE` | No | - | JSON file holding an OAuth `access_token` and `refresh_token`; refreshed on 401 — see below |
+| `BEXIO_OAUTH_APP_FILE` | No | - | JSON file holding `client_id` and `client_secret`, instead of the two variables below |
 | `BEXIO_OAUTH_CLIENT_ID` | With token file | - | Client ID of your app on developer.bexio.com |
 | `BEXIO_OAUTH_CLIENT_SECRET` | With token file | - | Client secret of that app |
 | `BEXIO_OAUTH_TOKEN_URL` | No | bexio's | Token endpoint, if you need to override it |
@@ -346,6 +347,23 @@ The access token is read from that file at startup, in preference to
 request once, and writes both tokens back to the file (mode 600) so the next
 process starts live. Request the `offline_access` scope during authorization,
 or bexio returns no refresh token.
+
+The client credentials can live in a file instead, named by
+`BEXIO_OAUTH_APP_FILE`:
+
+```bash
+BEXIO_OAUTH_TOKEN_FILE=/path/to/tokens.json
+BEXIO_OAUTH_APP_FILE=/path/to/app.json       # { "client_id": "...", "client_secret": "..." }
+```
+
+An MCP client configuration is a plain JSON file that tools read and rewrite,
+and an operator running OAuth already keeps the client id and secret
+somewhere — they are what produced the token file above. Naming that file
+keeps the secret in one place, at whatever permissions it already has, instead
+of copying it into a second and less protected one. The file is read when a
+refresh is needed, so it can be created or corrected while the server runs;
+if it is missing or malformed the server says so on stderr and falls back to
+the two variables.
 
 Two details that are not obvious:
 

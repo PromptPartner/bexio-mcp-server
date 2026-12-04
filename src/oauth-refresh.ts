@@ -14,8 +14,9 @@
  * round trip every hour, which in practice means nobody makes it.
  *
  * Enable by pointing BEXIO_OAUTH_TOKEN_FILE at a JSON file holding
- * `{ "access_token": "...", "refresh_token": "..." }` and setting
- * BEXIO_OAUTH_CLIENT_ID / BEXIO_OAUTH_CLIENT_SECRET. The file is read at
+ * `{ "access_token": "...", "refresh_token": "..." }` and giving the client
+ * credentials, either in BEXIO_OAUTH_CLIENT_ID / BEXIO_OAUTH_CLIENT_SECRET or
+ * in a JSON file named by BEXIO_OAUTH_APP_FILE. The file is read at
  * startup for the current access token, and rewritten (mode 600) after each
  * refresh so the next process starts from a live token.
  */
@@ -33,13 +34,50 @@ interface StoredTokens {
 }
 
 const tokenFile = process.env["BEXIO_OAUTH_TOKEN_FILE"]?.trim();
-const clientId = process.env["BEXIO_OAUTH_CLIENT_ID"]?.trim();
-const clientSecret = process.env["BEXIO_OAUTH_CLIENT_SECRET"]?.trim();
 const tokenUrl = process.env["BEXIO_OAUTH_TOKEN_URL"]?.trim() || DEFAULT_TOKEN_URL;
+
+/**
+ * Client credentials, from BEXIO_OAUTH_APP_FILE when one is given, else from
+ * the environment.
+ *
+ * The file is there because the environment is the wrong place for this
+ * secret. An MCP client configuration is a plain JSON file that tools read and
+ * rewrite, and an operator running OAuth already keeps the client id and
+ * secret somewhere to perform the authorization flow — the same values that
+ * produced the token file this module reads. Asking for them a second time, in
+ * a less protected place, is a copy of a secret that buys nothing.
+ *
+ * Read on each call rather than at module load: the file can be created or
+ * corrected while the server runs, and this is not a hot path — it is reached
+ * once an hour, on a 401.
+ */
+function credentials(): { id?: string; secret?: string } {
+  const appFile = process.env["BEXIO_OAUTH_APP_FILE"]?.trim();
+  if (appFile) {
+    try {
+      const app = JSON.parse(readFileSync(appFile, "utf8")) as Record<string, string>;
+      if (app["client_id"] && app["client_secret"]) {
+        return { id: app["client_id"].trim(), secret: app["client_secret"].trim() };
+      }
+      logger.error(`BEXIO_OAUTH_APP_FILE (${appFile}) has no client_id/client_secret pair.`);
+    } catch (err) {
+      logger.error(
+        `BEXIO_OAUTH_APP_FILE could not be read (${appFile}): ${(err as Error).message}`
+      );
+    }
+    // Fall through to the environment: a misspelt path should not take down a
+    // setup that also has the variables set.
+  }
+  return {
+    id: process.env["BEXIO_OAUTH_CLIENT_ID"]?.trim(),
+    secret: process.env["BEXIO_OAUTH_CLIENT_SECRET"]?.trim(),
+  };
+}
 
 /** True when every piece needed to refresh is configured. */
 export function refreshConfigured(): boolean {
-  return Boolean(tokenFile && clientId && clientSecret);
+  const { id, secret } = credentials();
+  return Boolean(tokenFile && id && secret);
 }
 
 function read(): StoredTokens | null {
@@ -80,9 +118,10 @@ export function refreshAccessToken(): Promise<string> {
 }
 
 async function exchange(): Promise<string> {
-  if (!refreshConfigured()) {
+  const { id, secret } = credentials();
+  if (!tokenFile || !id || !secret) {
     throw new Error(
-      "Access token rejected and no refresh is configured. Set BEXIO_OAUTH_TOKEN_FILE, BEXIO_OAUTH_CLIENT_ID and BEXIO_OAUTH_CLIENT_SECRET, or use a Personal Access Token."
+      "Access token rejected and no refresh is configured. Set BEXIO_OAUTH_TOKEN_FILE plus either BEXIO_OAUTH_APP_FILE or BEXIO_OAUTH_CLIENT_ID and BEXIO_OAUTH_CLIENT_SECRET — or use a Personal Access Token."
     );
   }
   const stored = read();
@@ -98,8 +137,8 @@ async function exchange(): Promise<string> {
     body: new URLSearchParams({
       grant_type: "refresh_token",
       refresh_token: stored.refresh_token,
-      client_id: clientId as string,
-      client_secret: clientSecret as string,
+      client_id: id,
+      client_secret: secret,
     }),
   });
 
