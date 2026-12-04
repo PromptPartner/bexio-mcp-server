@@ -86,6 +86,47 @@ describe("OAuth refresh on v3.0/v4.0 and binary calls", () => {
     expect(forms[0]).not.toBe(forms[1]);
   });
 
+  // The client id and secret may come from a file instead of the environment:
+  // an MCP client configuration is a plain JSON file that tools read and
+  // rewrite, and the operator already holds these values elsewhere.
+  it("takes the client credentials from BEXIO_OAUTH_APP_FILE", async () => {
+    const appFile = join(mkdtempSync(join(tmpdir(), "bexio-app-")), "app.json");
+    writeFileSync(appFile, JSON.stringify({ client_id: "from-file", client_secret: "secret-from-file" }));
+    vi.unstubAllEnvs();
+    vi.stubEnv("BEXIO_OAUTH_TOKEN_FILE", tokenFile);
+    vi.stubEnv("BEXIO_OAUTH_APP_FILE", appFile);
+    vi.resetModules();
+
+    const { axios, client } = await freshClient();
+    let first = true;
+    vi.spyOn(axios, "request").mockImplementation(async () => {
+      if (first) { first = false; throw unauthorized(); }
+      return { data: [{ id: 1 }] } as never;
+    });
+
+    await expect(client.getBill("bill-1")).resolves.toBeDefined();
+    const sent = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body as URLSearchParams;
+    expect(sent.get("client_id")).toBe("from-file");
+    expect(sent.get("client_secret")).toBe("secret-from-file");
+  });
+
+  // A misspelt path must not take down a setup that also has the variables.
+  it("falls back to the environment when the app file cannot be read", async () => {
+    vi.stubEnv("BEXIO_OAUTH_APP_FILE", join(tmpdir(), "does-not-exist-bexio-app.json"));
+    vi.resetModules();
+
+    const { axios, client } = await freshClient();
+    let first = true;
+    vi.spyOn(axios, "request").mockImplementation(async () => {
+      if (first) { first = false; throw unauthorized(); }
+      return { data: [{ id: 1 }] } as never;
+    });
+
+    await expect(client.getBill("bill-1")).resolves.toBeDefined();
+    const sent = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body as URLSearchParams;
+    expect(sent.get("client_id")).toBe("id");
+  });
+
   it("without OAuth configured, a 401 is not retried", async () => {
     vi.unstubAllEnvs();
     vi.resetModules();
